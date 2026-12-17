@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mint Warren</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --bg: #051E27; --accent: #33EDF8; --danger: #FB6CA4; --text: #DAFAFF; --font: "Trebuchet MS", "Comic Sans MS", "Chalkboard SE", sans-serif; --radius: 24px; --frame: solid; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 12px; background: radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--accent) 14%, var(--bg)), var(--bg) 70%); color: var(--text); font: 16px/1.4 var(--font); }
+h1 { margin: 0; font-size: 1.5rem; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent); }
+.sub { margin: -8px 0 0; opacity: .7; font-size: .85rem; }
+.hud { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.hud div { min-width: 84px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--bg) 70%, black); text-align: center; }
+.hud b { display: block; font-size: 1.2rem; color: var(--accent); }
+.hud span { font-size: .7rem; opacity: .65; text-transform: uppercase; letter-spacing: .08em; }
+.stage { position: relative; border: 3px var(--frame) var(--accent); border-radius: var(--radius); box-shadow: 0 0 28px color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--bg) 85%, black); }
+canvas { display: block; border-radius: calc(var(--radius) * .7); }
+canvas.crisp { image-rendering: pixelated; }
+.overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px; text-align: center; background: color-mix(in srgb, var(--bg) 93%, transparent); border-radius: calc(var(--radius) * .7); }
+.overlay.hidden { display: none; }
+.overlay h2 { margin: 0; color: var(--accent); font-size: 1.6rem; letter-spacing: .1em; }
+.overlay p { margin: 0; max-width: 34ch; opacity: .85; font-size: .9rem; }
+button { font: inherit; cursor: pointer; color: var(--bg); background: var(--accent); border: 0; border-radius: 8px; padding: 9px 20px; font-weight: 700; }
+button.ghost { background: transparent; color: var(--text); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); padding: 6px 12px; font-weight: 400; }
+button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.pad { display: grid; grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 48px); gap: 6px; }
+.pad button { padding: 0; font-size: 1.3rem; touch-action: none; user-select: none; }
+.pad .up { grid-column: 2; } .pad .left { grid-row: 2; grid-column: 1; } .pad .down { grid-row: 2; grid-column: 2; } .pad .right { grid-row: 2; grid-column: 3; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.help { max-width: 560px; font-size: .8rem; opacity: .7; text-align: center; }
+[hidden] { display: none !important; }
+#error { color: var(--danger); min-height: 1.2em; font-size: .85rem; }
+</style>
+</head>
+<body>
+<h1>Mint Warren</h1>
+<p class="sub">Sudden Death &middot; Step by Step &middot; Wanderers</p>
+<div class="hud">
+  <div><b id="score">0</b><span>Score</span></div>
+  <div><b id="level">1</b><span id="level-name">Level</span></div>
+  <div id="turn-box"><b id="turn">0</b><span>Turn</span></div>
+  <div id="lives-box" hidden><b id="lives">3</b><span>Lives</span></div>
+  <div id="timer-box" hidden><b id="timer">0</b><span id="timer-name">Time</span></div>
+  <div><b id="best">0</b><span>Best</span></div>
+</div>
+<div class="stage">
+  <canvas id="board" aria-label="Game board"></canvas>
+  <div class="overlay" id="overlay">
+    <h2 id="overlay-title">Mint Warren</h2>
+    <p id="overlay-text">You get one life. Eat the dots and grab the fruit while it lasts.</p>
+    <button id="start">Start</button>
+    <p id="controls">Arrow keys or W A S D to steer. Your hero keeps moving until it hits a wall. Space pauses.</p>
+  </div>
+</div>
+<div class="pad" aria-label="On-screen controls">
+  <button class="up" data-move="up" aria-label="Up or jump">&uarr;</button>
+  <button class="left" data-move="left" aria-label="Left">&larr;</button>
+  <button class="down" data-move="down" aria-label="Down">&darr;</button>
+  <button class="right" data-move="right" aria-label="Right">&rarr;</button>
+</div>
+<div class="bar">
+  <button class="ghost" id="pause">Pause</button>
+  <button class="ghost" id="restart">New game</button>
+  <button class="ghost" id="mute">Sound: on</button>
+</div>
+<div id="error" role="alert"></div>
+<p class="help">Movement: One cell for each key press. Hazards: Ghosts that roam and sometimes chase. Sounds are synthesized by the game itself.</p>
+<script>
+"use strict";
+const STYLE = "cartoon";
+const BEST_KEY = "best:mint-warren";
+const token = new URLSearchParams(location.search).get("t") || "";
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+const css = getComputedStyle(document.documentElement);
+const color = (name) => css.getPropertyValue(name).trim();
+const accent = color("--accent"), danger = color("--danger"), text = color("--text"), bg = color("--bg");
+const font = color("--font");
+let state = null, previous = null, animStart = 0, animMs = 110, drawing = false;
+let mode = "ready", pending = null, timer = null, tickEvery = 0, busy = false, cell = 24, sprites = {}, staticLayer = null, wallsKey = "";
+const held = [];
+let buffered = null;
+let audio = null, muted = localStorage.getItem("muted") === "1", buffers = {}, music = null;
+let best = Number(localStorage.getItem(BEST_KEY) || 0);
+if (STYLE === "pixel") canvas.classList.add("crisp");
+
+async function api(path, method, body) {
+  const sep = path.includes("?") ? "&" : "?";
+  const res = await fetch(path + sep + "t=" + encodeURIComponent(token), { method, body, headers: body ? { "Content-Type": "application/x-www-form-urlencoded" } : {} });
+  if (!res.ok) throw new Error((await res.text()) || res.statusText);
+  return res;
+}
+async function call(path, method, body) { return (await api(path, method, body)).json(); }
+function fail(err) { document.getElementById("error").textContent = "Something went wrong: " + err.message; }
+function setText(id, value) { const node = document.getElementById(id); if (node.textContent !== String(value)) node.textContent = value; }
+
+async function ensureAudio() {
+  if (audio) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  audio = new Ctx();
+  await Promise.all(["move", "collect", "hit", "win", "lose", "jump", "level", "music"].map(async (name) => {
+    try {
+      const data = await (await api("/audio/" + name + ".wav", "GET")).arrayBuffer();
+      buffers[name] = await audio.decodeAudioData(data);
+    } catch (err) { fail(err); }
+  }));
+}
+function play(name, loop) {
+  if (!audio || muted || !buffers[name]) return null;
+  const source = audio.createBufferSource();
+  const gain = audio.createGain();
+  source.buffer = buffers[name]; source.loop = !!loop;
+  gain.gain.value = loop ? 0.35 : 0.8;
+  source.connect(gain).connect(audio.destination);
+  source.start();
+  return source;
+}
+function startMusic() { stopMusic(); music = play("music", true); }
+function stopMusic() { if (music) { try { music.stop(); } catch (e) {} music = null; } }
+
+/* Sprites are drawn once per layout and then only copied, so a frame costs a few drawImage calls. */
+function sprite(kind, tint) {
+  const size = Math.ceil(cell * (window.devicePixelRatio || 1));
+  const layer = document.createElement("canvas");
+  layer.width = layer.height = size;
+  const g = layer.getContext("2d");
+  g.imageSmoothingEnabled = STYLE !== "pixel";
+  const c = size / 2, r = size * 0.34, line = Math.max(2, size / 11);
+  const paint = tint || { player: accent, hazard: danger, target: text, bonus: accent, goal: accent, wall: accent }[kind];
+  g.lineWidth = line; g.lineCap = "round"; g.lineJoin = "round";
+  g.fillStyle = paint; g.strokeStyle = paint;
+  const star = (outer, inner, points) => {
+    g.beginPath();
+    for (let i = 0; i < points * 2; i++) { const a = -Math.PI / 2 + (i / (points * 2)) * Math.PI * 2, d = i % 2 ? inner : outer; g.lineTo(c + Math.cos(a) * d, c + Math.sin(a) * d); }
+    g.closePath();
+  };
+  const flag = () => { g.beginPath(); g.moveTo(c - r * 0.7, c + r * 1.1); g.lineTo(c - r * 0.7, c - r * 1.1); g.stroke(); g.beginPath(); g.moveTo(c - r * 0.7, c - r * 1.1); g.lineTo(c + r * 0.9, c - r * 0.45); g.lineTo(c - r * 0.7, c + r * 0.2); g.closePath(); g.fill(); };
+  if (kind === "wall") {
+    const m = size * 0.04;
+    if (STYLE === "ascii") { g.font = "bold " + Math.floor(size * 0.85) + "px " + font; g.textAlign = "center"; g.textBaseline = "middle"; g.globalAlpha = 0.8; g.fillText("#", c, c + size * 0.05); }
+    else if (STYLE === "pixel") { g.globalAlpha = 0.85; const u = Math.max(1, Math.floor(size / 8)); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { if (y % 4 === 3 || (x + (Math.floor(y / 4) % 2) * 4) % 8 === 7) continue; g.fillRect(x * u, y * u, u, u); } }
+    else if (STYLE === "blueprint") { g.globalAlpha = 0.9; g.lineWidth = Math.max(1, size / 16); g.strokeRect(m, m, size - 2 * m, size - 2 * m); g.beginPath(); g.moveTo(m, size - m); g.lineTo(size - m, m); g.stroke(); }
+    else if (STYLE === "cartoon") { g.globalAlpha = 0.9; g.strokeStyle = bg; g.lineWidth = line * 1.2; g.beginPath(); g.roundRect(m, m, size - 2 * m, size - 2 * m, size * 0.25); g.fill(); g.stroke(); }
+    else { g.globalAlpha = 0.28; g.fillRect(m, m, size - 2 * m, size - 2 * m); g.globalAlpha = 1; g.shadowColor = paint; g.shadowBlur = size * 0.2; g.lineWidth = Math.max(1.5, size / 14); g.strokeRect(m + 1, m + 1, size - 2 * m - 2, size - 2 * m - 2); }
+    return layer;
+  }
+  if (kind === "goal") {
+    if (STYLE === "ascii") { g.font = "bold " + Math.floor(size * 0.85) + "px " + font; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("F", c, c + size * 0.05); }
+    else { if (STYLE === "neon") { g.shadowColor = paint; g.shadowBlur = size * 0.3; } if (STYLE === "blueprint") { g.fillStyle = "transparent"; } flag(); if (STYLE === "blueprint") { g.beginPath(); g.moveTo(c - r * 0.7, c - r * 1.1); g.lineTo(c + r * 0.9, c - r * 0.45); g.lineTo(c - r * 0.7, c + r * 0.2); g.closePath(); g.stroke(); } }
+    return layer;
+  }
+  if (kind === "bonus") {
+    if (STYLE === "ascii") { g.font = "bold " + Math.floor(size * 0.85) + "px " + font; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("O", c, c + size * 0.05); }
+    else if (STYLE === "pixel") { const u = Math.max(1, Math.floor(size / 8)); ["..1111..", ".111111.", "11111111", "11111111", "11111111", "11111111", ".111111.", "..1111.."].forEach((row, y) => [...row].forEach((on, x) => { if (on === "1") g.fillRect(x * u, y * u, u, u); })); }
+    else if (STYLE === "cartoon") { g.strokeStyle = bg; g.lineWidth = line; star(r * 1.3, r * 0.6, 5); g.fill(); g.stroke(); }
+    else if (STYLE === "blueprint") { g.beginPath(); g.arc(c, c, r, 0, 7); g.stroke(); g.beginPath(); g.arc(c, c, r * 0.4, 0, 7); g.stroke(); }
+    else { g.shadowColor = paint; g.shadowBlur = size * 0.35; g.beginPath(); g.arc(c, c, r * 0.95, 0, 7); g.fill(); }
+    return layer;
+  }
+  if (STYLE === "neon") {
+    g.shadowColor = paint; g.shadowBlur = size * 0.3;
+    if (kind === "player") { g.beginPath(); g.roundRect(c - r, c - r, 2 * r, 2 * r, r * 0.5); g.fill(); }
+    else if (kind === "hazard") { g.beginPath(); g.moveTo(c - r, c - r); g.lineTo(c + r, c + r); g.moveTo(c + r, c - r); g.lineTo(c - r, c + r); g.stroke(); }
+    else { g.beginPath(); g.moveTo(c, c - r); g.lineTo(c + r, c); g.lineTo(c, c + r); g.lineTo(c - r, c); g.closePath(); g.fill(); }
+  } else if (STYLE === "cartoon") {
+    g.strokeStyle = bg; g.lineWidth = line * 1.3;
+    if (kind === "player") {
+      g.beginPath(); g.arc(c, c, r * 1.15, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = bg; g.beginPath(); g.arc(c - r * 0.4, c - r * 0.15, r * 0.2, 0, 7); g.arc(c + r * 0.4, c - r * 0.15, r * 0.2, 0, 7); g.fill();
+      g.strokeStyle = bg; g.beginPath(); g.arc(c, c + r * 0.15, r * 0.5, 0.2, Math.PI - 0.2); g.stroke();
+    } else if (kind === "hazard") {
+      star(r * 1.25, r * 0.8, 5); g.fill(); g.stroke();
+      g.fillStyle = bg; g.beginPath(); g.arc(c - r * 0.3, c - r * 0.1, r * 0.17, 0, 7); g.arc(c + r * 0.3, c - r * 0.1, r * 0.17, 0, 7); g.fill();
+    } else { star(r * 1.15, r * 0.5, 5); g.fill(); g.stroke(); }
+  } else if (STYLE === "ascii") {
+    g.font = "bold " + Math.floor(size * 0.85) + "px " + font; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText({ player: "@", hazard: "X", target: "*" }[kind], c, c + size * 0.05);
+  } else if (STYLE === "pixel") {
+    const u = Math.max(1, Math.floor(size / 8));
+    const maps = { player: ["..1111..", ".111111.", "11.11.11", "11111111", "11111111", "1.1111.1", "1......1", ".1....1."], hazard: ["1......1", ".1....1.", "..1..1..", "...11...", "...11...", "..1..1..", ".1....1.", "1......1"], target: ["...11...", "..1111..", ".111111.", "11111111", "11111111", ".111111.", "..1111..", "...11..."] }[kind];
+    maps.forEach((row, y) => [...row].forEach((on, x) => { if (on === "1") g.fillRect(x * u, y * u, u, u); }));
+  } else {
+    g.fillStyle = "transparent"; g.lineWidth = Math.max(1.5, size / 16);
+    if (kind === "player") { g.strokeRect(c - r, c - r, 2 * r, 2 * r); g.strokeRect(c - r * 0.5, c - r * 0.5, r, r); }
+    else if (kind === "hazard") { g.beginPath(); g.arc(c, c, r, 0, 7); g.moveTo(c - r, c - r); g.lineTo(c + r, c + r); g.moveTo(c + r, c - r); g.lineTo(c - r, c + r); g.stroke(); }
+    else { g.beginPath(); g.moveTo(c, c - r); g.lineTo(c + r, c); g.lineTo(c, c + r); g.lineTo(c - r, c); g.closePath(); g.stroke(); }
+  }
+  return layer;
+}
+function buildStatic(ratio) {
+  const layer = document.createElement("canvas");
+  layer.width = canvas.width; layer.height = canvas.height;
+  const g = layer.getContext("2d");
+  if (STYLE === "ascii") {
+    g.save(); g.scale(ratio, ratio);
+    g.fillStyle = "rgba(255,255,255,0.22)"; g.font = Math.floor(cell * 0.7) + "px " + font; g.textAlign = "center"; g.textBaseline = "middle";
+    for (let y = 0; y < state.height; y++) for (let x = 0; x < state.width; x++) g.fillText(".", x * cell + cell / 2, y * cell + cell / 2);
+    g.restore();
+  } else {
+    g.save(); g.scale(ratio, ratio);
+    g.strokeStyle = STYLE === "blueprint" ? accent + "40" : "rgba(255,255,255,0.06)"; g.lineWidth = 1;
+    g.beginPath();
+    for (let x = 0; x <= state.width; x++) { g.moveTo(x * cell + .5, 0); g.lineTo(x * cell + .5, state.height * cell); }
+    for (let y = 0; y <= state.height; y++) { g.moveTo(0, y * cell + .5); g.lineTo(state.width * cell, y * cell + .5); }
+    g.stroke(); g.restore();
+  }
+  const wall = sprites.wall;
+  for (const w of state.walls) g.drawImage(wall, Math.round(w[0] * cell * ratio), Math.round(w[1] * cell * ratio));
+  return layer;
+}
+function wallKey() { return state.walls.length + ":" + state.walls.reduce((h, w) => (h * 31 + w[0] * 97 + w[1]) | 0, 7); }
+function layout() {
+  if (!state) return;
+  const room = Math.min(window.innerWidth - 40, 760);
+  cell = Math.max(10, Math.floor(Math.min(room / state.width, (window.innerHeight - 340) / state.height)));
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = state.width * cell * ratio; canvas.height = state.height * cell * ratio;
+  canvas.style.width = state.width * cell + "px"; canvas.style.height = state.height * cell + "px";
+  sprites = { player: sprite("player"), hazard: sprite("hazard"), scared: sprite("hazard", text), target: sprite("target"), bonus: sprite("bonus"), goal: sprite("goal"), wall: sprite("wall") };
+  wallsKey = wallKey();
+  staticLayer = buildStatic(ratio);
+  schedule();
+}
+function schedule() { if (!drawing) { drawing = true; requestAnimationFrame(frame); } }
+function frame(now) {
+  drawing = false;
+  if (!state) return;
+  const t = Math.min(1, (now - animStart) / animMs);
+  const ease = t * (2 - t);
+  const ratio = window.devicePixelRatio || 1, size = sprites.player.width;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(staticLayer, 0, 0);
+  const put = (img, cur, old) => {
+    const far = old && (Math.abs(old[0] - cur[0]) > 2 || Math.abs(old[1] - cur[1]) > 2);
+    const from = old && !far ? old : cur;
+    const x = (from[0] + (cur[0] - from[0]) * ease) * cell * ratio;
+    const y = (from[1] + (cur[1] - from[1]) * ease) * cell * ratio;
+    ctx.drawImage(img, Math.round(x), Math.round(y), size, size);
+  };
+  if (state.goal) put(sprites.goal, state.goal, null);
+  for (const target of state.targets) put(sprites.target, target, null);
+  for (const item of state.bonus) put(sprites.bonus, item, null);
+  const scared = state.timer_label === "Power" && state.timer > 0;
+  const same = previous && previous.hazards.length === state.hazards.length;
+  state.hazards.forEach((hazard, i) => put(scared ? sprites.scared : sprites.hazard, hazard, same ? previous.hazards[i] : null));
+  put(sprites.player, state.player, previous ? previous.player : null);
+  if (t < 1) schedule();
+}
+function hud() {
+  setText("score", state.score);
+  setText("level", state.wave);
+  setText("level-name", state.level_name);
+  setText("turn", state.turn + "/" + state.turn_limit);
+  document.getElementById("turn-box").hidden = state.realtime;
+  document.getElementById("lives-box").hidden = state.max_lives <= 1;
+  setText("lives", "\u2665".repeat(Math.min(state.lives, 9)) || "0");
+  document.getElementById("timer-box").hidden = !state.timer_label;
+  setText("timer-name", state.timer_label);
+  setText("timer", Math.max(0, state.timer));
+  if (state.score > best) { best = state.score; localStorage.setItem(BEST_KEY, String(best)); }
+  setText("best", best);
+}
+function overlay(title, message, button) {
+  setText("overlay-title", title); setText("overlay-text", message); setText("start", button);
+  document.getElementById("overlay").classList.remove("hidden");
+}
+function hideOverlay() { document.getElementById("overlay").classList.add("hidden"); }
+
+function apply(next) {
+  previous = state; state = next; animStart = performance.now(); animMs = Math.min(110, state.tick_ms * 0.9); hud();
+  if (wallKey() !== wallsKey) layout(); else schedule();
+  if (state.event !== "idle" && state.event !== "state" && state.event !== "start" && (state.event !== "move" || !state.realtime)) play(state.event);
+  if (state.tick_ms !== tickEvery && mode === "playing") restartTimer();
+  if (state.status !== "running" && mode === "playing") {
+    mode = "over"; stopMusic();
+    overlay(state.status === "won" ? "You win!" : "Game over", "Score " + state.score + " (best " + best + "). Press Enter to play again.", "Play again");
+  }
+}
+function requestStep(input) {
+  if (busy) { if (!state.realtime) pending = input; return; }
+  busy = true;
+  call("/api/step", "POST", "input=" + input).then(apply).catch(fail).finally(() => { busy = false; });
+}
+function currentInput() {
+  const tapped = buffered; buffered = null;
+  const sides = held.filter((d) => d === "left" || d === "right");
+  let side = sides.length ? sides[sides.length - 1] : null;
+  if (state.jumping) {
+    const up = held.includes("up") || tapped === "up";
+    if (!side && (tapped === "left" || tapped === "right")) side = tapped;
+    if (up) return side ? "up" + side : "up";
+    return side || "wait";
+  }
+  return held.length ? held[held.length - 1] : (tapped || "wait");
+}
+function restartTimer() {
+  clearInterval(timer); tickEvery = state.tick_ms;
+  timer = setInterval(() => {
+    if (mode !== "playing") return;
+    if (state.realtime) { requestStep(currentInput()); return; }
+    const input = pending || "wait"; pending = null; requestStep(input);
+  }, tickEvery);
+}
+function press(direction) {
+  if (mode !== "playing") return;
+  if (!held.includes(direction)) held.push(direction);
+  buffered = direction;
+  if (!state.realtime) { pending = null; requestStep(direction); restartTimer(); }
+}
+function release(direction) { const at = held.indexOf(direction); if (at >= 0) held.splice(at, 1); }
+async function begin() {
+  try {
+    await ensureAudio();
+    if (audio && audio.state === "suspended") await Promise.race([audio.resume(), new Promise((done) => setTimeout(done, 600))]);
+    if (mode === "over" || (state && state.status !== "running")) { previous = null; state = await call("/api/new", "POST", ""); }
+    held.length = 0; buffered = null;
+    hideOverlay(); mode = "playing"; pending = null; layout(); hud(); startMusic(); restartTimer();
+  } catch (err) { fail(err); }
+}
+async function restart() {
+  try {
+    previous = null; state = await call("/api/new", "POST", ""); mode = "playing"; held.length = 0; buffered = null; hideOverlay(); layout(); hud();
+    await ensureAudio(); startMusic(); restartTimer();
+  } catch (err) { fail(err); }
+}
+function togglePause() {
+  if (mode === "playing") { mode = "paused"; stopMusic(); held.length = 0; overlay("Paused", "Press Space to continue.", "Resume"); }
+  else if (mode === "paused") { hideOverlay(); mode = "playing"; startMusic(); restartTimer(); }
+}
+function setMuted(value) {
+  muted = value; localStorage.setItem("muted", muted ? "1" : "0");
+  setText("mute", "Sound: " + (muted ? "off" : "on"));
+  if (muted) stopMusic(); else if (mode === "playing") startMusic();
+}
+
+const keys = { ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down", ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right", d: "right", D: "right", ".": "wait" };
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const direction = keys[event.key];
+  if (event.key === " ") { event.preventDefault(); if (!event.repeat) { if (mode === "ready") begin(); else togglePause(); } }
+  else if (event.key === "Enter") { if (!event.repeat && (mode === "ready" || mode === "over")) begin(); }
+  else if (event.key === "m" || event.key === "M") { if (!event.repeat) setMuted(!muted); }
+  else if (direction) {
+    event.preventDefault();
+    if (direction === "wait") { if (mode === "playing" && !event.repeat) press("wait"); return; }
+    if (event.repeat && state && !state.realtime) { pending = direction; return; }
+    if (!event.repeat) press(direction);
+  }
+});
+document.addEventListener("keyup", (event) => { const direction = keys[event.key]; if (direction) release(direction); });
+window.addEventListener("blur", () => { held.length = 0; if (mode === "playing" && state && state.realtime) togglePause(); });
+document.getElementById("start").addEventListener("click", () => { if (mode === "paused") togglePause(); else begin(); });
+document.getElementById("pause").addEventListener("click", togglePause);
+document.getElementById("restart").addEventListener("click", restart);
+document.getElementById("mute").addEventListener("click", () => setMuted(!muted));
+for (const button of document.querySelectorAll("[data-move]")) {
+  const direction = button.dataset.move;
+  button.addEventListener("pointerdown", (event) => { event.preventDefault(); press(direction); });
+  for (const end of ["pointerup", "pointerleave", "pointercancel"]) button.addEventListener(end, () => release(direction));
+}
+let resizing = 0;
+window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(layout, 120); });
+
+(async () => {
+  setMuted(muted);
+  try { state = await call("/api/state", "GET"); animStart = -1e9; layout(); hud(); } catch (err) { fail(err); }
+})();
+</script>
+</body>
+</html>

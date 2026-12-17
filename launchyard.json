@@ -1,0 +1,93 @@
+{
+  "launchyard_version": "0.1.0",
+  "pack": "default",
+  "pack_version": "0.1.0",
+  "spec": {
+    "title": "Mint Warren",
+    "slug": "mint-warren",
+    "genre": "maze",
+    "seed": 642885768,
+    "os_target": "macos",
+    "edition": "rust-web",
+    "language": "rust",
+    "components": {
+      "hazard": {
+        "slot": "hazard",
+        "id": "wanderers",
+        "name": "Wanderers",
+        "desc": "Ghosts that roam and sometimes chase"
+      },
+      "movement": {
+        "slot": "movement",
+        "id": "step_by_step",
+        "name": "Step by Step",
+        "desc": "One cell for each key press"
+      },
+      "rules": {
+        "slot": "rules",
+        "id": "sudden_death",
+        "name": "Sudden Death",
+        "desc": "One life, bonus fruit and no second chances",
+        "extra": {
+          "controls": "Arrow keys or W A S D to steer. Your hero keeps moving until it hits a wall.",
+          "intro": "You get one life. Eat the dots and grab the fruit while it lasts."
+        }
+      },
+      "style": {
+        "slot": "style",
+        "id": "cartoon",
+        "name": "Cartoon",
+        "desc": "Round, friendly shapes with bold outlines",
+        "extra": {
+          "font": "\"Trebuchet MS\", \"Comic Sans MS\", \"Chalkboard SE\", sans-serif",
+          "frame": "solid",
+          "radius": "24px"
+        }
+      },
+      "theme": {
+        "slot": "theme",
+        "id": "ocean_pulse",
+        "name": "Ocean Pulse",
+        "desc": "Sky blue on deep navy, calm sine-wave sound",
+        "extra": {
+          "accent": "#38BDF8",
+          "bg": "#06182B",
+          "danger": "#FB7185",
+          "root": "146.83",
+          "scale": "0, 2, 4, 7, 9",
+          "tempo": "96",
+          "text": "#DFF3FF",
+          "wave": "Sine"
+        }
+      }
+    },
+    "params": {
+      "hazards": 2,
+      "height": 15,
+      "hue_shift": -15,
+      "targets": 3,
+      "tick_ms": 160,
+      "tone_shift": -1,
+      "turn_limit": 966,
+      "width": 24
+    },
+    "description": "Mint Warren is a maze chase with Step by Step movement, Wanderers as hazards and Sudden Death rules. It gets harder as you play, keeps your best score and has sound synthesized in code. Rust, browser window; covered by tests, no extra dependencies."
+  },
+  "fingerprint": "f10c36043ad801adedf902d17aa478a47f1a503f19b2740c22e9e9c49c540bb0",
+  "files": [
+    "Cargo.toml",
+    "src/lib.rs",
+    "src/base.rs",
+    "src/main.rs",
+    "src/rng.rs",
+    "tests/cli.rs",
+    "README.md",
+    "src/gui.rs",
+    "src/app.rs",
+    "src/audio.rs",
+    "assets/index.html",
+    "tests/gui.rs",
+    ".github/workflows/ci.yml"
+  ],
+  "throwaway": false
+}
